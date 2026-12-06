@@ -227,6 +227,10 @@ export const formatStat = (n: number, p: ReturnType<typeof statParts>) =>
 export const rankText = (rank: Scene["rank"]) =>
   rank == null ? "" : /^[1-9]\d*$/.test(String(rank)) ? `#${rank}` : String(rank);
 
+/** When narration starts: a scene's voice after the scene comes in, a quiz's answer voice after the reveal hit. */
+export const VOICE_AT = 0.1;
+export const ANSWER_VOICE_AT = 0.35;
+
 /** Quiz geometry, shared by the planner and the renderer. */
 export const QUIZ = {
   /** Height of the row with the "Question 1/5" chip and the countdown ring. */
@@ -370,9 +374,14 @@ export const planShort = async (props: ShortProps, fps: number) => {
         const ai = answerIndex(s);
         if (!(ai >= 0 && ai < opts.length)) throw new Error(`${label}: "answer" must be one of the options, as a letter (A to ${QUIZ.letters[opts.length - 1]}) or a 0-based index.`);
         const countdown = s.countdown ?? 10;
-        const after = s.revealSeconds ?? 3;
+        let after = s.revealSeconds ?? 3;
         if (!(countdown >= 3 && countdown <= 30)) throw new Error(`${label}: "countdown" must be 3 to 30 seconds.`);
         if (!(after >= 1.5 && after <= 10)) throw new Error(`${label}: "revealSeconds" must be 1.5 to 10 seconds.`);
+        // The answer stays up until its narration has finished.
+        if (s.answerVoiceSeconds) after = Math.max(after, ANSWER_VOICE_AT + s.answerVoiceSeconds + 0.5);
+        if (s.voiceSeconds && VOICE_AT + s.voiceSeconds > QUIZ.intro + countdown - 3) {
+          warnings.push(`${label}: the question's narration runs ${s.voiceSeconds.toFixed(1)}s, leaving under 3s of the countdown to think. Shorten it or raise "countdown".`);
+        }
 
         const footerH = props.footer ? 40 * 1.25 + 24 : 0;
         const optW = (o: string, size: number, lines: number, w: string[]) =>
@@ -440,6 +449,12 @@ export const planShort = async (props: ShortProps, fps: number) => {
     const floor = s.type === "stat" ? 2.0 : s.type === "item" ? 1.8 : 1.0;
     let sec = Math.min(Math.max(needed / pace, floor), 8);
     if (s.seconds != null) sec = Number(s.seconds);
+    // A scene stays up until its narration has finished.
+    if (s.voiceSeconds && quizSec == null) {
+      const voiced = VOICE_AT + s.voiceSeconds + 0.35;
+      if (s.seconds != null && sec < voiced) warnings.push(`${label}: "seconds" is ${sec}s but its narration needs ${voiced.toFixed(1)}s, so the voice would be cut off.`);
+      else sec = Math.max(sec, voiced);
+    }
     // A quiz runs on the clock the viewer sees, not on reading speed or pace.
     if (quizSec != null) {
       if (s.seconds != null) warnings.push(`${label}: "seconds" is ignored on a quiz; set "countdown" and "revealSeconds" instead.`);

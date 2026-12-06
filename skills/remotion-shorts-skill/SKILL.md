@@ -48,6 +48,8 @@ before the first render.
   a pop on highlights, ticks on count-ups); they're made for this template and safe on every
   app. Music only from a file they have the rights to use (see `references/writing-shorts.md`
   for why no free library is safe on all three apps).
+- **Narration (optional).** A voice file per scene (`voice`, and `answerVoice` on quizzes): their
+  own recording or a TTS they may use. The music dips under it automatically.
 - **Where it goes.** TikTok, Reels, Shorts, or all three.
 
 ## 2. Write the script

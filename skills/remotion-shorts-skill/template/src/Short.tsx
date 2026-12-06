@@ -13,7 +13,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { AFFIX, PUNCH, QUIZ, STAGGER, answerIndex, formatStat, loadFonts, statParts } from "./layout";
+import { AFFIX, ANSWER_VOICE_AT, PUNCH, QUIZ, STAGGER, VOICE_AT, answerIndex, formatStat, loadFonts, statParts } from "./layout";
 import { FONTS, HEIGHT, LEFT_INSET, SAFE, SAFE_H, SAFE_W, SMALL, WIDTH, resolveTheme } from "./theme";
 import type { Block, Scene, SceneLayout, ShortProps, Theme } from "./types";
 import { Words, settleFrame } from "./Words";
@@ -489,6 +489,28 @@ const Sfx: React.FC<{ props: ShortProps; layout: SceneLayout[] }> = ({ props, la
   );
 };
 
+/** Narration clips, in frames of the whole short: where each starts and how long it runs. */
+const voiceCues = (props: ShortProps, layout: SceneLayout[], fps: number) => {
+  const cues: { at: number; len: number; src: string }[] = [];
+  layout.forEach((l, i) => {
+    const s = props.scenes[i];
+    if (s.voice && s.voiceSeconds) cues.push({ at: l.from + Math.round(VOICE_AT * fps), len: Math.ceil(s.voiceSeconds * fps) + 1, src: s.voice });
+    if (s.answerVoice && s.answerVoiceSeconds && l.answerAt != null)
+      cues.push({ at: l.from + l.answerAt + Math.round(ANSWER_VOICE_AT * fps), len: Math.ceil(s.answerVoiceSeconds * fps) + 1, src: s.answerVoice });
+  });
+  return cues;
+};
+
+/** Music level at a frame: dips to `duck` while narration plays, easing down just before and back up after. */
+const duckAt = (f: number, cues: { at: number; len: number }[], duck: number) => {
+  let level = 1;
+  for (const c of cues) {
+    const k = interpolate(f, [c.at - 6, c.at, c.at + c.len, c.at + c.len + 12], [1, duck, duck, 1], CLAMP);
+    level = Math.min(level, k);
+  }
+  return level;
+};
+
 /** A thin dashed line around the safe area, for the review sheets only. The frame itself is shown as the video looks. */
 const Guides: React.FC = () => (
   <AbsoluteFill>
@@ -511,6 +533,8 @@ export const Short: React.FC<ShortProps & { guides?: boolean; mute?: boolean }> 
   const layout = props.layout ?? [];
   const music = props.music;
   const seed = props.scenes.map((s) => s.text ?? s.question ?? s.title ?? s.label ?? "").join("|");
+  const voices = voiceCues(props, layout, fps);
+  const duck = Math.min(1, Math.max(0, props.duck ?? 0.35));
   return (
     <AbsoluteFill style={{ background: theme.bg, width: WIDTH, height: HEIGHT }}>
       {props.background ? <Backdrop theme={theme} src={props.background} frames={durationInFrames} seed={seed} /> : null}
@@ -520,11 +544,18 @@ export const Short: React.FC<ShortProps & { guides?: boolean; mute?: boolean }> 
         </Sequence>
       ))}
       {!props.mute ? <Sfx props={props} layout={layout} /> : null}
+      {!props.mute
+        ? voices.map((c, i) => (
+            <Sequence key={`v${i}`} from={c.at} durationInFrames={c.len} layout="none">
+              <Html5Audio src={staticFile(c.src)} volume={Math.min(1, Math.max(0, props.voiceVolume ?? 1))} />
+            </Sequence>
+          ))
+        : null}
       {music && !props.mute ? (
         <Html5Audio
           src={staticFile(music.src)}
           trimBefore={Math.round((music.start ?? 0) * fps)}
-          volume={(f) => (music.volume ?? 0.6) * interpolate(f, [0, 6, durationInFrames - fps, durationInFrames], [0, 1, 1, 0], CLAMP)}
+          volume={(f) => (music.volume ?? 0.6) * duckAt(f, voices, duck) * interpolate(f, [0, 6, durationInFrames - fps, durationInFrames], [0, 1, 1, 0], CLAMP)}
         />
       ) : null}
       {props.guides ? <Guides /> : null}

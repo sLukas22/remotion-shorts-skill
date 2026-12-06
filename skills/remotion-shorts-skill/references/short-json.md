@@ -20,6 +20,8 @@ the renderer copies them into the project. URLs are refused: download the file f
 | `pace` | number | `1` | Multiplies speed. `1.15` is 15% faster, `0.9` slower. Stay between 0.85 and 1.2. |
 | `bpm` | number | none | Snaps every cut to the beat of the music (40 to 220). |
 | `music` | object | none | `{ "src": "music.mp3", "volume": 0.5, "start": 12 }`: file, volume 0 to 1, seconds to skip. Fades in and out. |
+| `voiceVolume` | number | `1` | Narration volume, 0 to 1. |
+| `duck` | number | `0.35` | Music level while narration plays, as a share of its normal volume. It eases down just before each clip and back up after. |
 | `background` | string | none | Photo or video file behind the whole short, dimmed under the theme colour. |
 | `fps` | number | `30` | Frames per second. Leave it at 30. |
 
@@ -41,6 +43,11 @@ Every scene can also take:
   in the text exactly (case and punctuation don't matter). Every match is marked.
 - `image`: a photo or video file behind this scene only.
 - `seconds`: force the length. The renderer warns if it's too short to read.
+- `voice`: a narration file (WAV or MP3) that starts as the scene comes in. The scene stays up
+  until it has finished; on a quiz it plays during the countdown, and the renderer warns if it
+  leaves under 3 seconds to think. A quiz also takes `answerVoice`, played just after the
+  reveal; the answer stays on screen until it has finished. Use a voice the user recorded or has
+  the rights to (a TTS service's terms decide whether its output may be posted and monetised).
 
 ### hook
 

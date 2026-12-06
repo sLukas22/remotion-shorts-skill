@@ -11,6 +11,7 @@
 
 import { bundle } from "@remotion/bundler";
 import { ensureBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -67,15 +68,50 @@ const bring = (src, what) => {
   if (!fs.existsSync(path.join(assetsDir, dest))) fs.copyFileSync(file, path.join(assetsDir, dest));
   return `assets/${path.basename(assetsDir)}/${dest}`;
 };
+// Length of an audio file in seconds: read from the header for WAV, with Remotion's ffprobe for anything else.
+const audioSeconds = (src, what) => {
+  const file = path.resolve(path.dirname(abs), src);
+  if (!fs.existsSync(file)) fail(`${what} not found: ${file}`);
+  const buf = fs.readFileSync(file);
+  if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WAVE") {
+    let off = 12;
+    let byteRate = 0;
+    while (off + 8 <= buf.length) {
+      const id = buf.toString("ascii", off, off + 4);
+      const size = buf.readUInt32LE(off + 4);
+      if (id === "fmt ") byteRate = buf.readUInt32LE(off + 16);
+      if (id === "data" && byteRate) return Math.min(size, buf.length - off - 8) / byteRate;
+      off += 8 + size + (size % 2);
+    }
+  }
+  const r = spawnSync("npx", ["remotion", "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], {
+    cwd: here,
+    encoding: "utf8",
+    shell: process.platform === "win32",
+  });
+  const d = Number(String(r.stdout).trim().split("\n").pop());
+  if (!(d > 0)) fail(`could not read the length of ${what} (${file}). Convert it to WAV or MP3.`);
+  return d;
+};
+(props.scenes ?? []).forEach((s, i) => {
+  if (s.voice) s.voiceSeconds = audioSeconds(s.voice, `scenes[${i}].voice`);
+  if (s.answerVoice) s.answerVoiceSeconds = audioSeconds(s.answerVoice, `scenes[${i}].answerVoice`);
+});
 // Remotion merges the Studio sample's props under these; null every option this file leaves out.
-for (const k of ["theme", "font", "fps", "pace", "bpm", "music", "background", "footer", "handle", "highlightStyle", "progress", "sfx", "sfxVolume", "quizLabel"]) {
+for (const k of ["theme", "font", "fps", "pace", "bpm", "music", "background", "footer", "handle", "highlightStyle", "progress", "sfx", "sfxVolume", "quizLabel", "voiceVolume", "duck"]) {
   if (!(k in props)) props[k] = null;
 }
 if (props.music) props.music = { ...props.music, src: bring(props.music.src, "music.src") };
 props.background = bring(props.background, "background");
-(props.scenes ?? []).forEach((s, i) => (s.image = bring(s.image, `scenes[${i}].image`)));
+(props.scenes ?? []).forEach((s, i) => {
+  s.image = bring(s.image, `scenes[${i}].image`);
+  s.voice = bring(s.voice, `scenes[${i}].voice`);
+  s.answerVoice = bring(s.answerVoice, `scenes[${i}].answerVoice`);
+});
 // Keep this short's asset folder to the files it uses now.
-const used = new Set([props.music?.src, props.background, ...(props.scenes ?? []).map((s) => s.image)].filter(Boolean).map((p) => path.basename(p)));
+const used = new Set(
+  [props.music?.src, props.background, ...(props.scenes ?? []).flatMap((s) => [s.image, s.voice, s.answerVoice])].filter(Boolean).map((p) => path.basename(p)),
+);
 if (fs.existsSync(assetsDir)) for (const f of fs.readdirSync(assetsDir)) if (!used.has(f)) fs.rmSync(path.join(assetsDir, f), { force: true });
 
 const t0 = Date.now();

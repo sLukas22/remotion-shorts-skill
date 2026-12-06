@@ -32,6 +32,13 @@ export type Scene = {
   countdown?: number;
   /** quiz: seconds the answer stays on screen after the reveal (default 3). */
   revealSeconds?: number;
+  /** Narration for this scene: an audio file that starts as the scene comes in. A quiz's plays during the countdown. */
+  voice?: string;
+  /** quiz: narration that plays when the answer is revealed. */
+  answerVoice?: string;
+  /** Filled in by render.mjs: lengths of voice and answerVoice, in seconds. */
+  voiceSeconds?: number;
+  answerVoiceSeconds?: number;
   /** Optional photo or video behind this scene (file in public/assets). */
   image?: string;
   /** Override the computed on-screen time. */
@@ -82,6 +89,10 @@ export type ShortProps = {
   quizLabel?: string | null;
   /** Show "2/5" on list items. */
   progress?: boolean | null;
+  /** Narration volume, 0 to 1 (default 1). */
+  voiceVolume?: number | null;
+  /** Music level while narration plays, as a share of its normal volume (default 0.35). */
+  duck?: number | null;
   /** Built-in sound effects (cut whoosh, highlight pop, count ticks, hook hit). On unless false. */
   sfx?: boolean | null;
   /** Sound effect volume, 0 to 1 (default 1). */

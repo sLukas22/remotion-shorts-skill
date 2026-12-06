@@ -1,4 +1,4 @@
-export type SceneType = "hook" | "text" | "stat" | "item" | "quote" | "end";
+export type SceneType = "hook" | "text" | "stat" | "item" | "quote" | "quiz" | "end";
 
 export type Scene = {
   type: SceneType;
@@ -22,6 +22,16 @@ export type Scene = {
   author?: string;
   /** end: the smaller line under the main text. */
   sub?: string;
+  /** quiz: the question. */
+  question?: string;
+  /** quiz: 2 to 4 answer choices, shown as A, B, C, D. */
+  options?: string[];
+  /** quiz: the correct choice, as a letter ("B") or a 0-based index (1). */
+  answer?: string | number;
+  /** quiz: seconds the viewer gets to answer, with a countdown on screen (default 10). */
+  countdown?: number;
+  /** quiz: seconds the answer stays on screen after the reveal (default 3). */
+  revealSeconds?: number;
   /** Optional photo or video behind this scene (file in public/assets). */
   image?: string;
   /** Override the computed on-screen time. */
@@ -47,6 +57,8 @@ export type SceneLayout = {
   frames: number;
   /** Frames the word-by-word reveal takes. */
   reveal: number;
+  /** quiz: frame (inside the scene) at which the answer is revealed. */
+  answerAt?: number;
   blocks: Record<string, Block>;
 };
 
@@ -66,6 +78,8 @@ export type ShortProps = {
   /** Shown on the end scene, e.g. "@yourhandle". */
   handle?: string | null;
   highlightStyle?: "box" | "color" | null;
+  /** quiz: the label over each question, numbered, e.g. "Soal" gives "Soal 1/5" (default "Question"). */
+  quizLabel?: string | null;
   /** Show "2/5" on list items. */
   progress?: boolean | null;
   /** Built-in sound effects (cut whoosh, highlight pop, count ticks, hook hit). On unless false. */

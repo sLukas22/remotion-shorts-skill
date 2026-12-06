@@ -1,7 +1,7 @@
 import { loadFont } from "@remotion/fonts";
 import { measureText } from "@remotion/layout-utils";
 import { staticFile } from "remotion";
-import { CENTER_W, FONTS, LEFT_W, SAFE_H, SMALL, resolveTheme } from "./theme";
+import { CENTER_W, FONTS, LEFT_INSET as LEFT_INSET_Q, LEFT_W, SAFE_H, SAFE_W, SMALL, resolveTheme } from "./theme";
 import type { Block, FontName, Scene, SceneLayout, ShortProps, Theme } from "./types";
 
 let fontsLoaded: Promise<unknown> | null = null;
@@ -227,6 +227,39 @@ export const formatStat = (n: number, p: ReturnType<typeof statParts>) =>
 export const rankText = (rank: Scene["rank"]) =>
   rank == null ? "" : /^[1-9]\d*$/.test(String(rank)) ? `#${rank}` : String(rank);
 
+/** Quiz geometry, shared by the planner and the renderer. */
+export const QUIZ = {
+  /** Height of the row with the "Question 1/5" chip and the countdown ring. */
+  header: 116,
+  /** Gap under the header and under the question. */
+  gap: 28,
+  /** Gap between answer cards. */
+  cardGap: 16,
+  /** Inner padding of an answer card. */
+  padX: 26,
+  padY: 20,
+  /** The A/B/C/D badge. */
+  badge: 70,
+  badgeGap: 22,
+  /** Lowest card height, so one-line answers still give the badge room. */
+  minCard: 100,
+  /** Seconds for the question and answers to come in before the countdown starts. */
+  intro: 0.6,
+  letters: ["A", "B", "C", "D"],
+};
+/** Width of the answer text inside a card. */
+export const QUIZ_TEXT_W = SAFE_W - LEFT_INSET_Q - 2 * QUIZ.padX - 6 - QUIZ.badge - QUIZ.badgeGap;
+
+/** The correct answer as a 0-based index, from a letter ("B") or a number (1). */
+export const answerIndex = (s: Scene) => {
+  const a = s.answer;
+  if (typeof a === "number") return a;
+  const t = String(a ?? "").trim().toUpperCase();
+  if (/^[A-D]$/.test(t)) return t.charCodeAt(0) - 65;
+  if (/^\d+$/.test(t)) return Number(t);
+  return -1;
+};
+
 export const planShort = async (props: ShortProps, fps: number) => {
   await loadFonts();
   const theme = resolveTheme(props.theme ?? undefined, props.font ?? undefined);
@@ -239,7 +272,10 @@ export const planShort = async (props: ShortProps, fps: number) => {
   if (props.bpm != null && (props.bpm < 40 || props.bpm > 220)) throw new Error(`bpm ${props.bpm} is out of range (40 to 220).`);
 
   const items = props.scenes.filter((s) => s.type === "item").length;
+  const quizzes = props.scenes.filter((s) => s.type === "quiz").length;
   let itemNo = 0;
+  let quizNo = 0;
+  const answerAts: (number | undefined)[] = [];
   const layout: SceneLayout[] = [];
   const secs: number[] = [];
   const needs: number[] = [];
@@ -250,6 +286,7 @@ export const planShort = async (props: ShortProps, fps: number) => {
     const blocks: Record<string, Block> = {};
     let reveal = 0;
     let hold = 0;
+    let quizSec: number | undefined;
     if (s.seconds != null && !(Number(s.seconds) >= 0.5)) throw new Error(`${label}: "seconds" must be at least 0.5.`);
 
     // An optional big word or number on its own line, above the text.
@@ -324,6 +361,68 @@ export const planShort = async (props: ShortProps, fps: number) => {
         reveal = Math.min(countWords(s.text) * STAGGER, 1.2);
         hold = Math.max(1.4, read(s.text) + 0.3);
         break;
+      case "quiz": {
+        need(s, label, ["question", "answer"]);
+        quizNo += 1;
+        const opts = s.options ?? [];
+        if (opts.length < 2 || opts.length > 4) throw new Error(`${label}: a quiz needs 2 to 4 "options" (it has ${opts.length}).`);
+        if (opts.some((o) => !String(o).trim())) throw new Error(`${label}: one of the options is empty.`);
+        const ai = answerIndex(s);
+        if (!(ai >= 0 && ai < opts.length)) throw new Error(`${label}: "answer" must be one of the options, as a letter (A to ${QUIZ.letters[opts.length - 1]}) or a 0-based index.`);
+        const countdown = s.countdown ?? 10;
+        const after = s.revealSeconds ?? 3;
+        if (!(countdown >= 3 && countdown <= 30)) throw new Error(`${label}: "countdown" must be 3 to 30 seconds.`);
+        if (!(after >= 1.5 && after <= 10)) throw new Error(`${label}: "revealSeconds" must be 1.5 to 10 seconds.`);
+
+        const footerH = props.footer ? 40 * 1.25 + 24 : 0;
+        const optW = (o: string, size: number, lines: number, w: string[]) =>
+          fitBlock({ text: String(o), small: true, max: size, min: size, maxLines: lines, height: 140, width: QUIZ_TEXT_W }, theme, w, label);
+        // Shown inside the correct card once it is revealed (e.g. the verse reference): one line if it fits.
+        let note: Block | undefined;
+        if (s.text) {
+          const w: string[] = [];
+          note = fitBlock({ text: s.text, small: true, max: 38, min: 32, maxLines: 1, height: 100, width: QUIZ_TEXT_W }, theme, w, label);
+          if (w.length) note = fitBlock({ text: s.text, small: true, max: 36, min: 32, maxLines: 2, height: 100, width: QUIZ_TEXT_W }, theme, warnings, `${label} explanation`);
+          blocks.note = note;
+          if (countWords(s.text) > 10) warnings.push(`${label}: the line under the answer has ${countWords(s.text)} words. Keep it under 10 (a verse reference and a few words).`);
+        }
+        const fixed = SAFE_H - footerH - QUIZ.header - QUIZ.gap * 2 - (note ? note.lines.length * note.fontSize * SMALL.lineHeight + 8 : 0);
+        // All answers share one size: the largest at which every answer fits on one line, else on two,
+        // leaving the question room for at least two lines.
+        let room = 0;
+        let picked: Block[] | null = null;
+        const tries: [number, number][] = [];
+        for (let size = 52; size >= 40; size -= 2) tries.push([1, size]);
+        for (let size = 48; size >= 38; size -= 2) tries.push([2, size]);
+        for (const [lines, size] of tries) {
+          const w: string[] = [];
+          const bs = opts.map((o) => optW(o, size, lines, w));
+          if (w.length) continue;
+          const h = bs.reduce((a, b, k) => a + Math.max(QUIZ.minCard, b.lines.length * b.fontSize * SMALL.lineHeight + 2 * QUIZ.padY) + (k ? QUIZ.cardGap : 0), 0);
+          if (fixed - h >= 200) {
+            picked = bs;
+            room = fixed - h;
+            break;
+          }
+        }
+        if (!picked) throw new Error(`${label}: the answers are too long to fit with the question. Shorten the options (a few words each).`);
+        picked.forEach((b, k) => (blocks[`opt${k}`] = b));
+        blocks.main = fitBlock(
+          { text: s.question!, max: 96, min: 56, maxLines: 5, height: room, width: SAFE_W - LEFT_INSET_Q, highlight: hl, tooLong: `${label}: the question is too long for the screen with its answers. Cut words or shorten the options.` },
+          theme,
+          warnings,
+          label,
+        );
+        blocks.progress = { fontSize: 40, lines: [[`${props.quizLabel ?? "Question"} ${quizNo}/${quizzes}`]], marks: [[false]] };
+        if (countWords(s.question) > 18) warnings.push(`${label}: the question has ${countWords(s.question)} words. Viewers read it and all the answers in the countdown; keep it under about 18.`);
+        reveal = 0.4;
+        quizSec = QUIZ.intro + countdown + after;
+        answerAts[i] = Math.round((QUIZ.intro + countdown) * fps);
+        const readAll = read(s.question) + opts.reduce((a, o) => a + read(String(o)), 0);
+        if (readAll > countdown * 0.8) warnings.push(`${label}: the question and answers take about ${readAll.toFixed(1)}s to read, close to the ${countdown}s countdown. Shorten them or raise "countdown".`);
+        hold = quizSec;
+        break;
+      }
       case "end":
         need(s, label, ["text"]);
         blocks.main = fitBlock({ text: s.text!, max: 140, min: 76, maxLines: 4, height: 520, highlight: hl }, theme, warnings, label);
@@ -334,16 +433,21 @@ export const planShort = async (props: ShortProps, fps: number) => {
         if (i !== props.scenes.length - 1) warnings.push(`${label}: an end scene works only as the last scene.`);
         break;
       default:
-        throw new Error(`${label}: unknown scene type "${(s as Scene).type}". Use hook, text, stat, item, quote or end.`);
+        throw new Error(`${label}: unknown scene type "${(s as Scene).type}". Use hook, text, stat, item, quote, quiz or end.`);
     }
     const needed = ENTRY + 0.4 * reveal + hold;
     // Floors so a number or list item stays up long enough to register after it lands.
     const floor = s.type === "stat" ? 2.0 : s.type === "item" ? 1.8 : 1.0;
     let sec = Math.min(Math.max(needed / pace, floor), 8);
     if (s.seconds != null) sec = Number(s.seconds);
+    // A quiz runs on the clock the viewer sees, not on reading speed or pace.
+    if (quizSec != null) {
+      if (s.seconds != null) warnings.push(`${label}: "seconds" is ignored on a quiz; set "countdown" and "revealSeconds" instead.`);
+      sec = quizSec;
+    }
     secs.push(sec);
-    needs.push(needed);
-    layout.push({ from: 0, frames: 0, reveal: Math.max(1, Math.round(reveal * fps)), blocks });
+    needs.push(quizSec != null ? quizSec : needed);
+    layout.push({ from: 0, frames: 0, reveal: Math.max(1, Math.round(reveal * fps)), blocks, ...(answerAts[i] != null ? { answerAt: answerAts[i] } : {}) });
   });
 
   if (props.footer) {
@@ -375,6 +479,7 @@ export const planShort = async (props: ShortProps, fps: number) => {
   });
 
   if (props.scenes[0].type !== "hook") warnings.push("Scene 1 is not a hook. The first second decides whether people stay; start with a hook scene.");
+  if (quizzes && props.bpm) warnings.push("bpm moves cuts to the beat, which shifts a quiz's reveal off its countdown. Leave bpm out of quiz shorts.");
   if (props.scenes.length > 16) warnings.push(`${props.scenes.length} scenes is a lot for one short; cut to the strongest 8 to 12.`);
   void SAFE_H;
 

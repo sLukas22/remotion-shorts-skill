@@ -65,7 +65,10 @@ Read `references/writing-shorts.md` before the first script of a session. The sh
   number into a different claim.
 - **End on one action** or a line that leads back into the hook so the loop feels continuous.
   No "thanks for watching".
-- **Length:** 15 to 45 seconds is the target; the renderer warns past 59.
+- **Length:** 15 to 45 seconds is the target; the renderer warns past 59 (past 180 for quiz
+  shorts, whose length is set by their countdowns).
+- **Quizzes:** `quiz` scenes give a question, 2 to 4 answers and a countdown before the answer
+  shows. Every answer must be checked against a source; put it in `text` under the answer.
 
 Write `short.json` in the project folder. The full format, every scene type and every option is
 in `references/short-json.md`. A minimal script:

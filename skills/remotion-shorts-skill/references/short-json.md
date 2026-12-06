@@ -14,6 +14,7 @@ the renderer copies them into the project. URLs are refused: download the file f
 | `sfx` | boolean | `true` | Built-in sound effects: a hit on the hook, a whoosh on each cut, a pop on highlights, ticks on count-ups. Made for this template, MIT, safe on every app. |
 | `sfxVolume` | number | `1` | Sound effect volume, 0 to 1. Lower it to about 0.5 under music. |
 | `progress` | boolean | `false` | Shows "2/5" above each list item, so viewers know how much is left. |
+| `quizLabel` | string | `"Question"` | The chip over each quiz question, numbered: `"Soal"` shows "Soal 1/5". |
 | `footer` | string | none | Small credit line at the bottom of the safe area, e.g. `"Data: USGS"`. Keep it to one line. |
 | `handle` | string | none | Shown under the end scene, e.g. `"@yourhandle"`. |
 | `pace` | number | `1` | Multiplies speed. `1.15` is 15% faster, `0.9` slower. Stay between 0.85 and 1.2. |
@@ -95,6 +96,24 @@ A quote with an accent bar and the speaker. Quote people accurately and only wit
 { "type": "quote", "text": "Simplicity is prerequisite for reliability", "author": "Edsger W. Dijkstra" }
 ```
 
+### quiz
+
+A multiple-choice question with a countdown. The question and 2 to 4 answers (A to D) come in,
+a ring counts down `countdown` seconds (default 10) with a tick each second, then the right
+answer turns green with a check, the others dim, and `text` (optional, under 10 words, e.g. the
+source or a verse reference) opens under the right answer. It stays `revealSeconds` (default 3).
+`answer` is a letter (`"B"`) or a 0-based index. The scene length is set by the clock, not by
+reading speed or `pace`; `seconds` is ignored. Keep the question under about 18 words and each
+answer to a few words: all answers share one size, on one line if they fit.
+
+```json
+{ "type": "quiz", "question": "Which planet has the most moons?", "options": ["Earth", "Mars", "Saturn", "Venus"], "answer": "C", "text": "NASA, 2025" }
+```
+
+A quiz short is a hook, the quiz scenes and an end scene that asks for the score in the comments.
+Five 10-second questions run about 70 seconds, so quiz shorts may run up to 3 minutes (the limit
+on Shorts and Reels) instead of 59 seconds; the renderer still warns if one over a minute has music.
+
 ### end
 
 The last scene: one action or a line that leads back into the hook. `sub` is a smaller line;
@@ -114,6 +133,8 @@ The last scene: one action or a line that leads back into the hook. `sub` is a s
   is a real number, end with where to get it. Mark it `isYourBrand` on TikTok.
 - **Quote (10 to 15 s):** hook with the context, quote, one text scene on why it matters, end.
 - **Kinetic script (20 to 45 s):** hook, then text scenes, one sentence each, end.
+- **Quiz (40 to 90 s):** hook with the challenge ("Can you get all 5?"), 3 to 5 quiz scenes,
+  easiest first, end asking for the score in the comments. Set `quizLabel` in the viewer's language.
 
 ## What the renderer decides for you
 

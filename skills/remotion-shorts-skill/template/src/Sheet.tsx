@@ -23,12 +23,20 @@ export const sheetSize = (n: number, cols: number) => {
 
 /** Review sheet: the last frame of every scene (everything shown, punch at its largest). */
 export const sceneTiles = (layout: SceneLayout[], props: ShortProps, fps: number): Tile[] =>
-  layout.map((l, i) => ({ frame: l.from + l.frames - 1, label: `${i + 1}. ${props.scenes[i].type}  ${(l.frames / fps).toFixed(1)}s` }));
+  layout.flatMap((l, i) => [
+    // A quiz also gets its last frame before the reveal (everything shown, answer still hidden).
+    ...(l.answerAt != null ? [{ frame: l.from + l.answerAt - 1, label: `${i + 1}. quiz  before reveal` }] : []),
+    { frame: l.from + l.frames - 1, label: `${i + 1}. ${props.scenes[i].type}  ${(l.frames / fps).toFixed(1)}s` },
+  ]);
 
 /** Cut sheet: frame 0, then around every cut the last frame before it and frames 0, 2, 4 and 8 after it. */
 export const cutTiles = (layout: SceneLayout[], fps: number): Tile[] => {
   const tiles: Tile[] = [{ frame: 0, label: "frame 0" }];
   for (let k = 0; k < 4; k++) tiles.push({ frame: Math.min(layout[0].frames - 1, [3, 8, 15, 30][k]), label: `1: +${[3, 8, 15, 30][k]}` });
+  layout.forEach((l, i) => {
+    // Around a quiz reveal too.
+    if (l.answerAt != null) for (const d of [-1, 2, 6, 12]) tiles.push({ frame: l.from + Math.min(l.answerAt + d, l.frames - 1), label: `${i + 1}: reveal ${d >= 0 ? "+" : ""}${d}` });
+  });
   layout.slice(1).forEach((l, i) => {
     tiles.push({ frame: l.from - 1, label: `end of ${i + 1}` });
     for (const d of [0, 2, 4, 8]) tiles.push({ frame: Math.min(l.from + d, l.from + l.frames - 1), label: `${i + 2}: +${d}` });

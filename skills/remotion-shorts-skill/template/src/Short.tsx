@@ -13,7 +13,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { AFFIX, PUNCH, STAGGER, formatStat, loadFonts, statParts } from "./layout";
+import { AFFIX, PUNCH, QUIZ, STAGGER, answerIndex, formatStat, loadFonts, statParts } from "./layout";
 import { FONTS, HEIGHT, LEFT_INSET, SAFE, SAFE_H, SAFE_W, SMALL, WIDTH, resolveTheme } from "./theme";
 import type { Block, Scene, SceneLayout, ShortProps, Theme } from "./types";
 import { Words, settleFrame } from "./Words";
@@ -105,6 +105,163 @@ const Rise: React.FC<{ at: number; children: React.ReactNode; style?: React.CSSP
   );
 };
 
+
+/** Colours for the quiz reveal and the last seconds of the countdown. */
+const CORRECT = { bg: "#34D27B", fg: "#08261A" };
+const HURRY = "#FF5A5F";
+
+/** Countdown ring with the seconds left; turns into a check when the answer is revealed. */
+const Countdown: React.FC<{ theme: Theme; startAt: number; answerAt: number; size: number }> = ({ theme, startAt, answerAt, size }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const total = (answerAt - startAt) / fps;
+  const left = Math.max(0, (answerAt - Math.max(frame, startAt)) / fps);
+  const shown = Math.ceil(left - 1e-6);
+  const stroke = 11;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const revealed = frame >= answerAt;
+  const hurry = !revealed && shown <= 3;
+  // A small beat on every second.
+  const sinceTick = (frame - startAt) % fps;
+  const beat = frame >= startAt && !revealed ? interpolate(sinceTick, [0, 4, 10], [hurry ? 1.12 : 1.05, hurry ? 1.12 : 1.05, 1], CLAMP) : 1;
+  const pop = spring({ frame: frame - answerAt, fps, config: { damping: 12, stiffness: 220, mass: 0.6 } });
+  const color = hurry ? HURRY : theme.accent;
+  if (revealed) {
+    return (
+      <div style={{ width: size, height: size, borderRadius: size, background: CORRECT.bg, display: "flex", alignItems: "center", justifyContent: "center", transform: `scale(${pop})` }}>
+        <svg width={size * 0.5} height={size * 0.5} viewBox="0 0 24 24">
+          <path d="M4 12.5l5 5L20 6.5" fill="none" stroke={CORRECT.fg} strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+    );
+  }
+  return (
+    <div style={{ position: "relative", width: size, height: size, transform: `scale(${beat})` }}>
+      <svg width={size} height={size} style={{ position: "absolute", inset: 0, transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`color-mix(in srgb, ${theme.fg} 16%, transparent)`} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - left / total)} />
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: SMALL.family,
+          fontWeight: 700,
+          fontSize: size * 0.42,
+          color: hurry ? HURRY : theme.fg,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {shown}
+      </div>
+    </div>
+  );
+};
+
+/** A question, 2 to 4 answer cards and a countdown; the right card lights up when time runs out. */
+const QuizView: React.FC<{ scene: Scene; l: SceneLayout; theme: Theme; tm: ReturnType<typeof sceneTimes>; footer?: Block; hs: "box" | "color" }> = ({ scene, l, theme, tm, footer, hs }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const answerAt = l.answerAt ?? l.frames;
+  const startAt = Math.round(QUIZ.intro * fps);
+  const right = answerIndex(scene);
+  const opts = scene.options ?? [];
+  const r = spring({ frame: frame - answerAt, fps, config: { damping: 20, stiffness: 160 } });
+  const revealed = frame >= answerAt;
+  const note = l.blocks.note;
+  const noteH = note ? note.lines.length * note.fontSize * SMALL.lineHeight + 8 : 0;
+  const width = SAFE_W - LEFT_INSET;
+  const progress = l.blocks.progress;
+  return (
+    <Safe align="left" footer={footer}>
+      <div style={{ width, display: "flex", flexDirection: "column" }}>
+        <div style={{ height: QUIZ.header, display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: QUIZ.gap }}>
+          <div
+            style={{
+              fontFamily: SMALL.family,
+              fontWeight: 700,
+              fontSize: progress.fontSize,
+              color: theme.accentText,
+              background: theme.accent,
+              borderRadius: 999,
+              padding: "8px 26px",
+              transform: `translateY(${(1 - Math.min(1, spring({ frame: frame - tm.lead, fps, config: { damping: 18, stiffness: 200 } }))) * -30}px)`,
+            }}
+          >
+            {progress.lines[0][0]}
+          </div>
+          <Countdown theme={theme} startAt={startAt} answerAt={answerAt} size={QUIZ.header - 8} />
+        </div>
+        <Words block={l.blocks.main} theme={theme} start={tm.textStart} stagger={tm.st} align="left" highlightStyle={hs} />
+        <div style={{ marginTop: QUIZ.gap, display: "flex", flexDirection: "column", gap: QUIZ.cardGap }}>
+          {opts.map((_, k) => {
+            const b = l.blocks[`opt${k}`];
+            const isRight = k === right;
+            const enter = spring({ frame: frame - (tm.textStart + 6 + k * 3), fps, config: { damping: 18, stiffness: 190, mass: 0.6 } });
+            const pulse = isRight ? interpolate(frame - answerAt, [0, 5, 12], [1, 1.02, 1], CLAMP) : 1;
+            const bg = isRight && revealed ? CORRECT.bg : `color-mix(in srgb, ${theme.fg} 9%, transparent)`;
+            const border = isRight && revealed ? CORRECT.bg : `color-mix(in srgb, ${theme.fg} 20%, transparent)`;
+            const textColor = isRight && revealed ? CORRECT.fg : theme.fg;
+            return (
+              <div
+                key={k}
+                style={{
+                  minHeight: QUIZ.minCard,
+                  boxSizing: "border-box",
+                  padding: `${QUIZ.padY}px ${QUIZ.padX}px`,
+                  borderRadius: 30,
+                  background: bg,
+                  border: `3px solid ${border}`,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: QUIZ.badgeGap,
+                  opacity: enter * (isRight ? 1 : 1 - 0.62 * r),
+                  transform: `translateX(${(1 - enter) * -60}px) scale(${pulse})`,
+                }}
+              >
+                <div
+                  style={{
+                    flex: "none",
+                    width: QUIZ.badge,
+                    height: QUIZ.badge,
+                    borderRadius: QUIZ.badge,
+                    background: isRight && revealed ? CORRECT.fg : theme.accent,
+                    color: isRight && revealed ? CORRECT.bg : theme.accentText,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontFamily: SMALL.family,
+                    fontWeight: 700,
+                    fontSize: 42,
+                  }}
+                >
+                  {QUIZ.letters[k]}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  <Words block={b} theme={theme} start={tm.textStart + 6 + k * 3} stagger={1} align="left" small color={textColor} />
+                  {isRight && note ? (
+                    <div style={{ height: noteH * (revealed ? r : 0), overflow: "hidden", opacity: revealed ? r : 0 }}>
+                      <div style={{ paddingTop: 8 }}>
+                        <Words block={note} theme={theme} start={answerAt + 4} stagger={1} align="left" small color={CORRECT.fg} opacity={0.85} />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {/* Keeps the block's height fixed while the note opens, so nothing jumps. */}
+        <div style={{ height: noteH * (1 - (revealed ? r : 0)) }} />
+      </div>
+    </Safe>
+  );
+};
+
 type SceneProps = { scene: Scene; l: SceneLayout; theme: Theme; first: boolean; props: ShortProps; seed: string };
 
 /** Frames, inside the scene, of the moments the motion and sound effects key off. */
@@ -133,7 +290,8 @@ const SceneView: React.FC<SceneProps> = ({ scene, l, theme, first, props, seed }
   const fontStyle: React.CSSProperties = { fontFamily: font.family, fontWeight: font.weight as React.CSSProperties["fontWeight"] };
   // A small punch when the emphasis lands, then hold. The layout leaves room for it.
   const punchAt = scene.type === "stat" ? tm.countEnd : first ? Math.max(3, tm.settle) : tm.settle;
-  const punch = 1 + (PUNCH - 1) * Math.min(1, spring({ frame: frame - punchAt, fps, config: { damping: 26, stiffness: 120 } }));
+  // A quiz fills the safe box edge to edge, so it doesn't punch; its right answer pulses instead.
+  const punch = scene.type === "quiz" ? 1 : 1 + (PUNCH - 1) * Math.min(1, spring({ frame: frame - punchAt, fps, config: { damping: 26, stiffness: 120 } }));
 
   let body: React.ReactNode = null;
   switch (scene.type) {
@@ -247,6 +405,9 @@ const SceneView: React.FC<SceneProps> = ({ scene, l, theme, first, props, seed }
       );
       break;
     }
+    case "quiz":
+      body = <QuizView scene={scene} l={l} theme={theme} tm={tm} footer={footer} hs={hs} />;
+      break;
     case "end": {
       body = (
         <Safe footer={footer}>
@@ -308,6 +469,14 @@ const Sfx: React.FC<{ props: ShortProps; layout: SceneLayout[] }> = ({ props, la
     if (i > 0) cues.push({ at: Math.max(0, l.from - 4), file: "whoosh", vol: 0.5, len: 10 });
     if (scene.type === "stat" && statParts(scene.value!).numeric) cues.push({ at: l.from + tm.countAt, file: "tick", vol: 0.45, len: 21 });
     if (tm.markAt != null && tm.markAt + 2 < l.frames) cues.push({ at: l.from + Math.max(0, tm.markAt), file: "pop", vol: 0.5, len: 5 });
+    if (scene.type === "quiz" && l.answerAt != null) {
+      // A short tick on every second of the countdown (louder in the last 3), then a hit and a pop on the reveal.
+      const startAt = Math.round(QUIZ.intro * fps);
+      const n = Math.round((l.answerAt - startAt) / fps);
+      for (let k = 0; k < n; k++) cues.push({ at: l.from + startAt + k * fps, file: "tick", vol: k >= n - 3 ? 0.6 : 0.35, len: 1 });
+      cues.push({ at: l.from + l.answerAt, file: "hit", vol: 0.5, len: 21 });
+      cues.push({ at: l.from + l.answerAt + 2, file: "pop", vol: 0.55, len: 5 });
+    }
   });
   return (
     <>
@@ -341,7 +510,7 @@ export const Short: React.FC<ShortProps & { guides?: boolean; mute?: boolean }> 
   const theme = props.resolvedTheme ?? resolveTheme(props.theme ?? undefined, props.font ?? undefined);
   const layout = props.layout ?? [];
   const music = props.music;
-  const seed = props.scenes.map((s) => s.text ?? s.title ?? s.label ?? "").join("|");
+  const seed = props.scenes.map((s) => s.text ?? s.question ?? s.title ?? s.label ?? "").join("|");
   return (
     <AbsoluteFill style={{ background: theme.bg, width: WIDTH, height: HEIGHT }}>
       {props.background ? <Backdrop theme={theme} src={props.background} frames={durationInFrames} seed={seed} /> : null}

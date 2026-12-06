@@ -68,7 +68,7 @@ const bring = (src, what) => {
   return `assets/${path.basename(assetsDir)}/${dest}`;
 };
 // Remotion merges the Studio sample's props under these; null every option this file leaves out.
-for (const k of ["theme", "font", "fps", "pace", "bpm", "music", "background", "footer", "handle", "highlightStyle", "progress", "sfx", "sfxVolume"]) {
+for (const k of ["theme", "font", "fps", "pace", "bpm", "music", "background", "footer", "handle", "highlightStyle", "progress", "sfx", "sfxVolume", "quizLabel"]) {
   if (!(k in props)) props[k] = null;
 }
 if (props.music) props.music = { ...props.music, src: bring(props.music.src, "music.src") };
@@ -93,7 +93,13 @@ const total = comp.durationInFrames / fps;
 const warnings = [...(planned.warnings ?? [])];
 
 // Platform limits (see references/platform-specs.md).
-if (total > 59)
+// A quiz runs on its countdowns, so it may run longer: Shorts, Reels and TikTok all take up to 3 minutes.
+const isQuiz = planned.scenes.some((s) => s.type === "quiz");
+if (isQuiz && total > 180)
+  warnings.push(`The short is ${total.toFixed(1)}s. YouTube Shorts and Reels stop at 3 minutes; use fewer questions or shorter countdowns.`);
+else if (isQuiz && total > 59 && planned.music)
+  warnings.push(`The quiz is ${total.toFixed(1)}s and has music. YouTube blocks Shorts over a minute worldwide if any copyright claim lands on them; only use music you own outright, or keep it under 60s.`);
+else if (!isQuiz && total > 59)
   warnings.push(`The short is ${total.toFixed(1)}s. Keep it under 60s: YouTube blocks Shorts over a minute worldwide if any copyright claim lands on them, and text shorts lose people long before that.`);
 if (total < 5) warnings.push(`The short is only ${total.toFixed(1)}s. Add a scene or two.`);
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NaviJam</string>
+    <string name="listener_label">NaviJam: baca navigasi Maps</string>
+    <string name="channel">Petunjuk belokan</string>
+    <string name="tagline">Petunjuk belokan Google Maps di jam</string>
+    <string name="go_header">Mulai navigasi</string>
+    <string name="destination">Mau ke mana?</string>
+    <string name="destination_needed">Isi tujuan dulu</string>
+    <string name="motor">Motor</string>
+    <string name="car">Mobil</string>
+    <string name="walk">Jalan kaki</string>
+    <string name="go">Buka di Google Maps</string>
+    <string name="enabled">Kirim petunjuk ke jam</string>
+    <string name="setup_header">Persiapan</string>
+    <string name="access_off">1. NaviJam belum boleh membaca notifikasi Maps.</string>
+    <string name="access_on">1. NaviJam siap membaca navigasi Maps.</string>
+    <string name="access_waiting">1. Akses sudah diberikan, tapi belum tersambung. Kalau tetap begini, matikan lalu nyalakan lagi aksesnya.</string>
+    <string name="access_button">Beri akses notifikasi</string>
+    <string name="access_blocked">Tombolnya abu-abu? Buka info aplikasi</string>
+    <string name="post_off">2. NaviJam belum boleh mengirim notifikasi.</string>
+    <string name="post_on">2. NaviJam boleh mengirim notifikasi.</string>
+    <string name="post_button">Izinkan notifikasi</string>
+    <string name="fitness">3. Di Mi Fitness, buka pengaturan notifikasi aplikasi untuk jam, lalu nyalakan NaviJam.</string>
+    <string name="fitness_button">Buka Mi Fitness</string>
+    <string name="no_fitness">Mi Fitness tidak ditemukan di ponsel ini</string>
+    <string name="test">4. Coba kirim. Setelah ditekan, kunci layar ponsel. Lima petunjuk contoh masuk ke jam mulai 10 detik kemudian.</string>
+    <string name="test_button">Kirim tes ke jam</string>
+    <string name="test_started">Kunci layar ponsel sekarang</string>
+    <string name="enable_first">Nyalakan dulu Kirim petunjuk ke jam</string>
+    <string name="last_header">Terakhir dikirim</string>
+    <string name="last_empty">Belum ada petunjuk yang dikirim.</string>
+    <string name="copy_button">Salin data mentah Maps</string>
+    <string name="copied">Tersalin. Isinya memuat nama jalan yang sedang Anda lalui.</string>
+    <string name="cannot_open">Tidak bisa dibuka di ponsel ini</string>
+</resources>

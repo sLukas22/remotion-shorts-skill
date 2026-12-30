@@ -82,7 +82,7 @@ class Tembus(unittest.TestCase):
         """Halaman bahasa Indonesia memberi judul asli tapi angka salah (1,8 rb jadi 18)."""
         def palsu(*arg, toleran=False):
             if "--print" in arg:
-                return "c\t2500000\t1700000000\n"
+                return "c\t2500000\t20261220\n"
             lokal = "youtube:lang=id" in arg
             return json.dumps({"channel": "Kopi", "channel_url": "u", "entries": [
                 {"id": "a", "title": "Kopi sachet" if lokal else "Instant coffee", "view_count": 18 if lokal else 1800},
@@ -92,7 +92,10 @@ class Tembus(unittest.TestCase):
             self.assertEqual([(v["judul"], v["tayangan"]) for v in ada], [("Kopi sachet", 1800)])
             self.assertEqual([v["id"] for v in hilang], ["c"])
             lengkap, sisa = yt.lengkapi(hilang)
+            shorts, _ = yt.ambil_channel("@kopi", 5, "shorts")
         self.assertEqual((lengkap[0]["tayangan"], sisa), (2500000, []))
+        self.assertEqual(round((KINI - lengkap[0]["waktu"]) / 86400), 11)
+        self.assertIn("Kolaborasi", {v["judul"] for v in shorts})
 
     def test_channel_senama_tidak_dicampur(self):
         b = [{"channel": "Kopi", "channel_url": u, "judul": f"{u}{i}", "tayangan": n, "waktu": None, "url": ""}
@@ -107,6 +110,10 @@ class Tembus(unittest.TestCase):
     def test_ringkas(self):
         r = yt.ringkas([v for v in yt.baca_csv(DATA / "niche.csv") if v["channel"] == "Kopi Rumahan"], kini=KINI)
         self.assertEqual((r["jumlah_video"], r["jeda_upload_median_hari"], r["hari_sejak_upload_terakhir"]), (7, 7, 1))
+
+    def test_jeda_tidak_dari_tanggal_perkiraan(self):
+        v = [{"channel": "Kopi", "judul": "a", "tayangan": 1, "waktu": KINI - 30 * 86400, "url": ""} for _ in range(6)]
+        self.assertIsNone(yt.ringkas(v, kini=KINI)["jeda_upload_median_hari"])
 
 
 class Potongan(unittest.TestCase):

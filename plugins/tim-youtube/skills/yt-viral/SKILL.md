@@ -17,7 +17,7 @@ Baca `<skill>/../yt-tim/references/aturan.md` dan `channel/profil.md` dulu.
    python3 <skill>/../yt-tim/scripts/yt.py tembus @channelA @channelB @channelC -o video/riset/data.json
    python3 <skill>/../yt-tim/scripts/yt.py niche "resep kopi rumahan" -o video/riset/data.json
    ```
-   Default-nya video 6 bulan terakhir. Tambah `--tab shorts` untuk Shorts; jangan dicampur dengan video panjang.
+   Default-nya video 6 bulan terakhir. Tambah `--tab shorts` untuk Shorts (lebih lambat, 15 terbaru per channel, jadi pilih 3–4 channel saja); jangan dicampur dengan video panjang.
 3. **Buang yang menyesatkan**: channel di luar niche, video yang naik karena berita atau tokoh sesaat, kolaborasi dengan orang terkenal.
 4. **Baca polanya** dari video dengan rasio 2x ke atas. Untuk 3 teratas, ambil pembukanya dengan `yt.py transkrip URL`. Cari apa yang berulang: janji judul, format (tes, banding, tantangan), sudut pandang, rentang harga, taruhannya.
 5. **Ubah jadi 5 ide** untuk channel ini. Tiap ide menyebut video mana yang jadi buktinya dan apa bedanya.

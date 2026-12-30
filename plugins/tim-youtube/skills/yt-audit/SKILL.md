@@ -9,7 +9,7 @@ Baca `<skill>/../yt-tim/references/aturan.md` dan `channel/profil.md` dulu. `ALA
 
 ## Kumpulkan bukti
 
-1. `python3 ALAT/yt.py ringkas @channel --jumlah 30 -o channel/data.json`
+1. `python3 ALAT/yt.py ringkas @channel --jumlah 30 -o channel/data.json`. Jeda upload dihitung dari 12 video terbaru, dari tanggal pastinya.
 2. Bandingkan 5 terbaik dengan 5 terlemah: topik, janji judul, durasi.
 3. Pembuka dari 3 video terbaik dan 3 terlemah: `yt.py transkrip URL`, baca 30 detik pertama.
 4. Thumbnail: minta tangkapan layar halaman channel kalau gambarnya tidak bisa dibuka.

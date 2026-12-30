@@ -26,6 +26,8 @@ from umum import angka, baca_transkrip, gagal, jam, koma, ribuan, simpan_json, u
 
 HARI = 86400
 MIN_PEMBANDING = 5  # di bawah ini, "kondisi normal channel" belum bisa dipercaya
+TANGGAL_PASTI = 12  # video terbaru yang dibuka satu per satu di ringkas
+SHORTS_MAKS = 15  # per channel; tiap Short butuh satu permintaan sendiri
 MASIH_BARU = 3  # hari; tayangannya belum matang, jadi tidak dipakai sebagai pembanding
 
 
@@ -95,21 +97,26 @@ def ambil_channel(c, jumlah, tab="videos", bahasa="id"):
         "waktu": e.get("timestamp"),
         "url": f"https://www.youtube.com/watch?v={e['id']}",
     } for e in isi]
+    if tab == "shorts":  # daftar Shorts tidak memuat tayangan, jadi dibuka satu per satu
+        return lengkapi(video[:SHORTS_MAKS])
     return [v for v in video if v["tayangan"] is not None], [v for v in video if v["tayangan"] is None]
 
 
 def lengkapi(video):
-    """Buka videonya satu per satu untuk angka yang tidak ada di daftar (biasanya kolaborasi)."""
+    """Buka videonya satu per satu: tanggal pasti, dan angka yang tidak ada di daftar (biasanya kolaborasi)."""
     if not video:
         return [], []
     keluar = ytdlp("--skip-download", "--ignore-no-formats-error", "--ignore-errors", "--extractor-args", "youtube:skip=hls,dash",
-                   "--print", "%(id)s\t%(view_count)s\t%(timestamp)s", *(v["url"] for v in video), toleran=True)
+                   "--print", "%(id)s\t%(view_count)s\t%(timestamp,upload_date)s", *(v["url"] for v in video), toleran=True)
     angka_ = {b[0]: b[1:] for b in (x.split("\t") for x in keluar.splitlines()) if len(b) == 3 and b[1].isdigit()}
     for v in video:
         if v["id"] in angka_:
             n, w = angka_[v["id"]]
             v["tayangan"] = int(n)
-            v["waktu"] = int(w) if w.isdigit() else v["waktu"]
+            if w.isdigit():
+                # Jamnya tidak selalu ada; kalau tidak, yang datang tanggalnya saja: 20261230.
+                w = datetime.strptime(w, "%Y%m%d").replace(tzinfo=timezone.utc).timestamp() if len(w) == 8 else int(w)
+                v.update(waktu=w, waktu_pasti=True)
     return [v for v in video if v["tayangan"] is not None], [v for v in video if v["tayangan"] is None]
 
 
@@ -155,7 +162,7 @@ def baca_csv(berkas):
                 except ValueError:
                     gagal(f"{berkas} baris {no}: tanggal harus seperti 2026-12-31")
             hasil.append({"channel": b["channel"], "judul": b["judul"], "tayangan": n, "durasi": None,
-                          "waktu": waktu, "url": b.get("url", "")})
+                          "waktu": waktu, "waktu_pasti": waktu is not None, "url": b.get("url", "")})
     return hasil
 
 
@@ -255,13 +262,15 @@ def cmd_tembus(a):
 def ringkas(video, kini=None):
     kini = kini or time.time()
     tayang = [v["tayangan"] for v in video]
-    waktu = sorted(v["waktu"] for v in video if v["waktu"] is not None)
+    # "1 bulan lalu" memberi tanggal yang sama ke banyak video, jadi jeda hanya dihitung dari tanggal pasti.
+    waktu = sorted(v["waktu"] for v in video if v.get("waktu_pasti"))
     jeda = [(b - a) / HARI for a, b in zip(waktu, waktu[1:])]
     hasil, _ = hitung_tembus(video, kini=kini)
     return {
         "channel": video[0]["channel"],
         "jumlah_video": len(video),
         "median_tayangan": round(statistics.median(tayang)),
+        "jeda_dihitung_dari": f"{len(waktu)} video",
         "jeda_upload_median_hari": round(statistics.median(jeda), 1) if jeda else None,
         "jeda_upload_terlama_hari": round(max(jeda), 1) if jeda else None,
         "hari_sejak_upload_terakhir": round((kini - waktu[-1]) / HARI) if waktu else None,
@@ -274,10 +283,11 @@ def ringkas(video, kini=None):
 def cmd_ringkas(a):
     video, hilang = ambil_channel(a.channel, a.jumlah, a.tab, a.bahasa)
     try:
-        tambahan, hilang = lengkapi(hilang)
-        video += tambahan
+        terbaru = video[:TANGGAL_PASTI]
+        lengkap, hilang = lengkapi(terbaru + hilang)
+        video = lengkap + video[TANGGAL_PASTI:]
     except GagalAmbil as e:
-        print(f"Catatan: angka yang kosong gagal dilengkapi ({e})", file=sys.stderr)
+        print(f"Catatan: tanggal pasti dan angka yang kosong gagal diambil ({e})", file=sys.stderr)
     if not video:
         raise GagalAmbil(f"tidak ada video yang terbaca di {a.channel}")
     r = ringkas(video)
@@ -291,7 +301,6 @@ def cmd_ringkas(a):
             print(f"\n{nama.capitalize()}:")
             for v in r[nama]:
                 print(f"  {koma(v['rasio'])}x  {ribuan(v['tayangan'])}  {v['judul']}")
-    print("\nTanggal dari halaman channel cuma perkiraan, jadi jeda upload juga perkiraan.")
     return {**r, "video": video}
 
 

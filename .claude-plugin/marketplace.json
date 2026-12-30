@@ -1,0 +1,12 @@
+{
+  "name": "slukas-skills",
+  "owner": { "name": "sLukas22" },
+  "description": "Skill untuk urusan YouTube dan video pendek.",
+  "plugins": [
+    {
+      "name": "tim-youtube",
+      "source": "./plugins/tim-youtube",
+      "description": "Tim YouTube: 11 skill dan satu koordinator, gratis, tanpa API key. Upload tetap kamu yang pegang."
+    }
+  ]
+}

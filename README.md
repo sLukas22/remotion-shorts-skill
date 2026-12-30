@@ -19,6 +19,14 @@ npx skills add social-media-skills/remotion-shorts-skill -g -a claude-code -y
 
 *Frames from the two examples in [`examples/`](skills/remotion-shorts-skill/examples/): a 22-second stat short on Earth's water, with figures from the USGS Water Science School and a NASA image, and a 14-second launch list. Both scripts were written by an AI agent with this skill. See [CREDITS](skills/remotion-shorts-skill/examples/water/CREDITS.md).*
 
+## Also in this repo: Tim YouTube
+
+[`plugins/tim-youtube`](plugins/tim-youtube/) is a separate plugin, in Indonesian: 11 skills and a coordinator that handle a YouTube channel from niche research to a ready-to-upload video. It never uploads.
+
+```
+/plugin install tim-youtube --marketplace sLukas22/remotion-shorts-skill
+```
+
 ## Contents
 
 - [What the Remotion Shorts skill does](#what-the-remotion-shorts-skill-does)

@@ -1,0 +1,10 @@
+{
+  "name": "tim-youtube",
+  "version": "1.0.0",
+  "description": "Tim YouTube berisi 11 skill dan satu koordinator: riset niche, skrip, judul + thumbnail, potongan edit, retensi, komentar, deskripsi, chapter, audit, Shorts, dan jadwal. Gratis, tanpa API key. Upload tetap kamu yang pegang.",
+  "author": {
+    "name": "sLukas22"
+  },
+  "repository": "https://github.com/sLukas22/remotion-shorts-skill",
+  "license": "MIT"
+}

@@ -33,7 +33,8 @@ class GagalAmbil(Exception):
     pass
 
 
-def ytdlp(*arg):
+def ytdlp(*arg, toleran=False):
+    """toleran: sebagian video boleh gagal, sisanya tetap dipakai."""
     if shutil.which("yt-dlp"):
         cmd = ["yt-dlp"]
     else:
@@ -46,7 +47,7 @@ def ytdlp(*arg):
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     except subprocess.TimeoutExpired:
         raise GagalAmbil("YouTube tidak menjawab dalam 4 menit")
-    if r.returncode:
+    if r.returncode and not (toleran and r.stdout.strip()):
         pesan = next((b for b in reversed(r.stderr.splitlines()) if b.strip()), "yt-dlp gagal tanpa pesan")
         if "not a bot" in pesan:
             pesan = "YouTube minta login karena jaringan ini dicurigai bot. Jalankan dari komputer sendiri."
@@ -65,35 +66,70 @@ def alamat_channel(c):
     return "https://www.youtube.com/" + (c if c.startswith("@") else f"channel/{c}" if c.startswith("UC") else f"@{c}")
 
 
-def ambil_channel(c, jumlah, tab="videos"):
-    data = json.loads(ytdlp("-J", "--flat-playlist", "--playlist-end", str(jumlah), "--extractor-args",
-                            "youtubetab:approximate_date", f"{alamat_channel(c)}/{tab}"))
+def ambil_daftar(url, jumlah, *arg):
+    data = json.loads(ytdlp("-J", "--flat-playlist", "--playlist-end", str(jumlah), *arg, url)) or {}
+    return data, [e for e in data.get("entries") or [] if e and e.get("id")]
+
+
+def ambil_channel(c, jumlah, tab="videos", bahasa="id"):
+    """Kembalikan (video dengan angka tayangan, video yang angkanya tidak terbaca)."""
+    url = f"{alamat_channel(c)}/{tab}"
+    # Angka dan tanggal harus dari halaman berbahasa Inggris: yt-dlp membaca "1,8 rb" sebagai 18.
+    # Judul di halaman itu bisa hasil terjemahan, jadi judul diambil terpisah.
+    data, isi = ambil_daftar(url, jumlah, "--extractor-args", "youtubetab:approximate_date")
+    judul = {}
+    if bahasa != "en":
+        try:
+            _, lokal = ambil_daftar(url, jumlah, "--extractor-args", f"youtube:lang={bahasa}")
+            judul = {e["id"]: e.get("title") for e in lokal}
+        except GagalAmbil as e:
+            print(f"Catatan: judul asli {c} gagal diambil, yang tampil mungkin terjemahan ({e})", file=sys.stderr)
     nama = data.get("channel") or data.get("uploader") or c
-    return [{
+    video = [{
+        "id": e["id"],
         "channel": nama,
-        "judul": e.get("title") or "",
-        "tayangan": e["view_count"],
+        "channel_url": data.get("channel_url") or alamat_channel(c),
+        "judul": judul.get(e["id"]) or e.get("title") or "",
+        "tayangan": e.get("view_count"),
         "durasi": e.get("duration"),
         "waktu": e.get("timestamp"),
-        "url": e.get("url") or f"https://www.youtube.com/watch?v={e['id']}",
-    } for e in data.get("entries") or [] if e and e.get("view_count") is not None]
+        "url": f"https://www.youtube.com/watch?v={e['id']}",
+    } for e in isi]
+    return [v for v in video if v["tayangan"] is not None], [v for v in video if v["tayangan"] is None]
 
 
-def ambil_banyak(channel, jumlah, tab):
+def lengkapi(video):
+    """Buka videonya satu per satu untuk angka yang tidak ada di daftar (biasanya kolaborasi)."""
+    if not video:
+        return [], []
+    keluar = ytdlp("--skip-download", "--ignore-no-formats-error", "--ignore-errors", "--extractor-args", "youtube:skip=hls,dash",
+                   "--print", "%(id)s\t%(view_count)s\t%(timestamp)s", *(v["url"] for v in video), toleran=True)
+    angka_ = {b[0]: b[1:] for b in (x.split("\t") for x in keluar.splitlines()) if len(b) == 3 and b[1].isdigit()}
+    for v in video:
+        if v["id"] in angka_:
+            n, w = angka_[v["id"]]
+            v["tayangan"] = int(n)
+            v["waktu"] = int(w) if w.isdigit() else v["waktu"]
+    return [v for v in video if v["tayangan"] is not None], [v for v in video if v["tayangan"] is None]
+
+
+def ambil_banyak(channel, a):
     """Satu channel gagal tidak membatalkan yang lain; yang gagal dilaporkan."""
     baris, gagal_ = [], []
 
     def satu(c):
         try:
-            return c, ambil_channel(c, jumlah, tab), None
+            return c, *ambil_channel(c, a.jumlah, a.tab, a.bahasa), None
         except GagalAmbil as e:
-            return c, [], str(e)
+            return c, [], [], str(e)
 
     with ThreadPoolExecutor(4) as ex:
-        for c, r, e in ex.map(satu, channel):
+        for c, r, hilang, e in ex.map(satu, channel):
             baris += r
             if e or not r:
                 gagal_.append(f"{c}: {e or 'tidak ada video yang tayangannya terbaca'}")
+            elif hilang:
+                gagal_.append(f"{r[0]['channel']}: {len(hilang)} video tanpa angka tayangan (biasanya kolaborasi atau belum tayang)")
     if not baris:
         raise GagalAmbil("; ".join(gagal_) or "tidak ada data")
     return baris, gagal_
@@ -132,9 +168,11 @@ def hitung_tembus(baris, maks_umur=None, kini=None):
     kini = kini or time.time()
     per_channel = {}
     for b in baris:
-        per_channel.setdefault(b["channel"], []).append(b)
+        per_channel.setdefault(b.get("channel_url") or b["channel"], []).append(b)
     hasil, kurang = [], []
-    for nama, video in per_channel.items():
+    for video in per_channel.values():
+        nama = video[0]["channel"]
+
         def umur(v):
             return None if v["waktu"] is None else max(0, (kini - v["waktu"]) / HARI)
 
@@ -153,18 +191,28 @@ def hitung_tembus(baris, maks_umur=None, kini=None):
     return hasil, kurang
 
 
-def cetak_tembus(hasil, kurang, atas):
+def cetak_tembus(hasil, kurang, atas, per_channel):
     if not hasil:
         print("Tidak ada video yang bisa diurutkan.")
     else:
         print("| # | Rasio | Judul | Channel | Tayangan | Normalnya | Umur |\n|---|---|---|---|---|---|---|")
-        for i, v in enumerate(hasil[:atas], 1):
+        # Satu channel yang lagi naik jangan sampai memenuhi seluruh tabel.
+        jumlah, tampil, lewat = {}, [], 0
+        for v in hasil:
+            k = v.get("channel_url") or v["channel"]
+            jumlah[k] = jumlah.get(k, 0) + 1
+            if per_channel and jumlah[k] > per_channel:
+                lewat += 1
+            else:
+                tampil.append(v)
+        for i, v in enumerate(tampil[:atas], 1):
             umur = "?" if v["umur_hari"] is None else f"±{v['umur_hari']} hari"
             judul = v["judul"].replace("|", "/")
             judul = f"[{judul}]({v['url']})" if v["url"] else judul
             print(f"| {i} | {koma(v['rasio'])}x | {judul} | {v['channel']} | {ribuan(v['tayangan'])} "
                   f"| {ribuan(v['normal_channel'])} | {umur} |")
-        print("\nRasio = tayangan dibagi median video lain di channel yang sama. Umur dari YouTube cuma perkiraan.")
+        print("\nRasio = tayangan dibagi median video lain di channel yang sama. Umur dari YouTube cuma perkiraan."
+              + (f" Maksimal {per_channel} video per channel, {lewat} lainnya tidak ditampilkan." if lewat else ""))
     for k in kurang:
         print(f"Dilewati: {k}")
 
@@ -181,10 +229,10 @@ def cmd_niche(a):
         raise GagalAmbil(f"pencarian '{a.kata}' tidak menghasilkan channel")
     # Channel yang paling sering muncul di pencarian = paling fokus di niche ini.
     pilih = sorted(channel, key=lambda u: -channel[u])[:a.channel_maks]
-    baris, gagal_ = ambil_banyak(pilih, a.jumlah, a.tab)
+    baris, gagal_ = ambil_banyak(pilih, a)
     hasil, kurang = hitung_tembus(baris, a.maks_umur)
     print(f"Niche: {a.kata}. {len(pilih)} channel, {len(baris)} video, {date.today()}.\n")
-    cetak_tembus(hasil, kurang + gagal_, a.atas)
+    cetak_tembus(hasil, kurang + gagal_, a.atas, a.per_channel)
     return hasil
 
 
@@ -197,10 +245,10 @@ def cmd_tembus(a):
             gagal(f"berkas tidak ada: {b}")
         baris += baca_csv(b)
     if channel:
-        r, gagal_ = ambil_banyak(channel, a.jumlah, a.tab)
+        r, gagal_ = ambil_banyak(channel, a)
         baris += r
     hasil, kurang = hitung_tembus(baris, a.maks_umur)
-    cetak_tembus(hasil, kurang + gagal_, a.atas)
+    cetak_tembus(hasil, kurang + gagal_, a.atas, a.per_channel)
     return hasil
 
 
@@ -213,24 +261,31 @@ def ringkas(video, kini=None):
     return {
         "channel": video[0]["channel"],
         "jumlah_video": len(video),
-        "median_tayangan": statistics.median(tayang),
+        "median_tayangan": round(statistics.median(tayang)),
         "jeda_upload_median_hari": round(statistics.median(jeda), 1) if jeda else None,
         "jeda_upload_terlama_hari": round(max(jeda), 1) if jeda else None,
         "hari_sejak_upload_terakhir": round((kini - waktu[-1]) / HARI) if waktu else None,
-        "panjang_judul_median": statistics.median(len(v["judul"]) for v in video),
+        "panjang_judul_median": round(statistics.median(len(v["judul"]) for v in video)),
         "terbaik": hasil[:5],
         "terlemah": hasil[-5:][::-1] if len(hasil) >= 10 else [],
     }
 
 
 def cmd_ringkas(a):
-    video = ambil_channel(a.channel, a.jumlah, a.tab)
+    video, hilang = ambil_channel(a.channel, a.jumlah, a.tab, a.bahasa)
+    try:
+        tambahan, hilang = lengkapi(hilang)
+        video += tambahan
+    except GagalAmbil as e:
+        print(f"Catatan: angka yang kosong gagal dilengkapi ({e})", file=sys.stderr)
     if not video:
         raise GagalAmbil(f"tidak ada video yang terbaca di {a.channel}")
     r = ringkas(video)
+    if hilang:
+        print(f"PERHATIAN: {len(hilang)} video tidak dihitung karena tayangannya tidak terbaca.")
     for k, v in r.items():
         if not isinstance(v, list):
-            print(f"{k.replace('_', ' ')}: {v if v is not None else 'tidak terbaca'}")
+            print(f"{k.replace('_', ' ')}: {'tidak terbaca' if v is None else ribuan(v) if k == 'median_tayangan' else v}")
     for nama in ("terbaik", "terlemah"):
         if r[nama]:
             print(f"\n{nama.capitalize()}:")
@@ -250,7 +305,7 @@ def susun_komentar(mentah):
 def cmd_komentar(a):
     n = a.jumlah
     data = json.loads(ytdlp("-J", "--skip-download", "--write-comments", "--ignore-no-formats-error", "--extractor-args",
-                            f"youtube:comment_sort={a.urut};max_comments={n * 2},{n},{n},5", a.url))
+                            f"youtube:skip=hls,dash;comment_sort={a.urut};max_comments={n * 2},{n},{n},5", a.url))
     hasil = susun_komentar(data.get("comments") or [])
     print(f"{data.get('title')}: {len(hasil)} komentar, {sum(not k['sudah_dibalas'] for k in hasil)} belum dibalas\n")
     for k in hasil:
@@ -278,7 +333,7 @@ def cmd_transkrip(a):
     else:
         with tempfile.TemporaryDirectory() as d:
             ytdlp("--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", f"{a.bahasa}-orig,{a.bahasa}",
-                  "--sub-format", "json3", "--ignore-no-formats-error", "-o", f"{d}/s", a.url)
+                  "--sub-format", "json3", "--ignore-no-formats-error", "--extractor-args", "youtube:skip=hls,dash", "-o", f"{d}/s", a.url)
             berkas = sorted(Path(d).glob("*.json3"), key=lambda p: "-orig" not in p.name)
             if not berkas:
                 raise GagalAmbil(f"video ini tidak punya subtitle '{a.bahasa}'. Coba --bahasa en, atau transkrip dari "
@@ -310,9 +365,11 @@ def main():
     for s in (niche, tembus):
         s.add_argument("--maks-umur", type=int, default=180, help="hanya video yang umurnya di bawah ini (hari); 0 = semua")
         s.add_argument("--atas", type=int, default=15)
+        s.add_argument("--per-channel", type=int, default=3, help="video per channel di tabel; 0 = tanpa batas")
     r = tambah("ringkas", cmd_ringkas, "channel")
     for s in (niche, tembus, r):
         s.add_argument("--tab", choices=["videos", "shorts"], default="videos")
+        s.add_argument("--bahasa", default="id", help="bahasa judul asli channel-nya")
     k = tambah("komentar", cmd_komentar, "url", jumlah=50)
     k.add_argument("--urut", choices=["top", "new"], default="top")
     t = tambah("transkrip", cmd_transkrip, "url")

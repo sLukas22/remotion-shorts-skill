@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 AKAR = Path(__file__).resolve().parent.parent
 ALAT = AKAR / "skills/yt-tim/scripts"
@@ -76,6 +77,32 @@ class Tembus(unittest.TestCase):
             {"tStartMs": 2000, "segs": [{"utf8": "\n"}]},
             {"tStartMs": 3000, "dDurationMs": 2000, "segs": [{"utf8": "ini kopi"}]}]}))
         self.assertEqual(s, [{"mulai": 0, "selesai": 3, "teks": "halo semua"}, {"mulai": 3, "selesai": 5, "teks": "ini kopi"}])
+
+    def test_judul_asli_angka_inggris(self):
+        """Halaman bahasa Indonesia memberi judul asli tapi angka salah (1,8 rb jadi 18)."""
+        def palsu(*arg, toleran=False):
+            if "--print" in arg:
+                return "c\t2500000\t1700000000\n"
+            lokal = "youtube:lang=id" in arg
+            return json.dumps({"channel": "Kopi", "channel_url": "u", "entries": [
+                {"id": "a", "title": "Kopi sachet" if lokal else "Instant coffee", "view_count": 18 if lokal else 1800},
+                {"id": "c", "title": "Kolaborasi", "view_count": None}]})
+        with mock.patch.object(yt, "ytdlp", palsu):
+            ada, hilang = yt.ambil_channel("@kopi", 5)
+            self.assertEqual([(v["judul"], v["tayangan"]) for v in ada], [("Kopi sachet", 1800)])
+            self.assertEqual([v["id"] for v in hilang], ["c"])
+            lengkap, sisa = yt.lengkapi(hilang)
+        self.assertEqual((lengkap[0]["tayangan"], sisa), (2500000, []))
+
+    def test_channel_senama_tidak_dicampur(self):
+        b = [{"channel": "Kopi", "channel_url": u, "judul": f"{u}{i}", "tayangan": n, "waktu": None, "url": ""}
+             for u, n in (("u1", 100), ("u2", 10000)) for i in range(6)]
+        self.assertEqual({round(v["rasio"], 1) for v in yt.hitung_tembus(b)[0]}, {1.0})
+
+    def test_batas_per_channel(self):
+        r = jalan("yt.py", "tembus", DATA / "niche.csv", "--maks-umur", 0, "--per-channel", 1)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sum(b.startswith("| ") and "Kopi Rumahan" in b for b in r.stdout.splitlines()), 1)
 
     def test_ringkas(self):
         r = yt.ringkas([v for v in yt.baca_csv(DATA / "niche.csv") if v["channel"] == "Kopi Rumahan"], kini=KINI)
